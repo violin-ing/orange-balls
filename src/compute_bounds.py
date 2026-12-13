@@ -105,6 +105,7 @@ from src.store.database import (
     save_band_cuts,
     save_bounds,
 )
+from src.store.runs import finish_run, start_run
 
 SLOW_REFERENCE_FIRST_YEAR = 2000
 MIN_FAST_REFERENCE_DAYS = 60
@@ -130,6 +131,7 @@ def main() -> None:
                         help="structural bounds only")
     args = parser.parse_args()
     settings = Settings().validate()
+    run = start_run("compute_bounds")
 
     print("\n=== Fixed scales and band cut points ===")
 
@@ -159,6 +161,8 @@ def main() -> None:
         save_bounds(connection, slow)
 
         if args.skip_fast:
+            connection.close()
+            finish_run(run, settings, outputs="norm_bounds (structural)")
             print("\nDone: structural limits saved (GDELT skipped).")
             return
 
@@ -290,6 +294,7 @@ def main() -> None:
     finally:
         connection.close()
 
+    finish_run(run, settings, outputs="norm_bounds, band_cuts")
     print("\nDone: limits and cut points saved. They stay fixed until "
           "this is run again on purpose.")
 

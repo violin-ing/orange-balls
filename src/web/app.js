@@ -14,6 +14,13 @@
   Data comes from python -m src.export_web (see index.html for how to serve
   it). Colours always come with words: the legend, the tooltip and the panels
   say what each colour means (decision log 21.6).
+
+  Hover and pin: moving the cursor over a country shows that country (its
+  detail, or in the Bilateral View the map from its point of view), so it is
+  obvious that every country can be explored. Clicking a country pins it:
+  the view stays on it while the cursor moves. Clicking the pinned country
+  again, or the sea, unpins it and goes back to hover mode; clicking another
+  country pins that one instead.
 */
 (function () {
   const INK = '#1b2230';
@@ -67,7 +74,8 @@
   }
 
   // ---- State ----
-  const state = { view: 'international', date: null, sel: 'BRA', intl: null, bil: null };
+  // sel = the country shown; pinned = the country clicked, or null in hover mode
+  const state = { view: 'international', date: null, sel: 'BRA', pinned: null, intl: null, bil: null };
   let view = { x: 0, y: 0, w: 960 };
   let drag = null, wasDrag = false;
   let W = 960, H = 470;
@@ -125,7 +133,7 @@
       const band = state.intl.bands.find((b) => b.band === c.band);
       return name + ': band ' + c.band + ', ' + esc(band.label) + ' (score ' + c.score.toFixed(2) + ')';
     }
-    if (key === state.sel) return name + ' (selected)';
+    if (key === state.sel) return name + (state.pinned ? ' (pinned)' : '') + '<br>Click to ' + (state.pinned ? 'unpin' : 'pin');
     const p = partners()[key];
     const days = state.bil ? state.bil.window_days : 90;
     if (!p) return name + ': no recorded contact with ' + esc(names[state.sel]) + ' in ' + days + ' days';
@@ -198,6 +206,8 @@
     const p = e.target.closest('path[data-key]');
     const r = mapEl.getBoundingClientRect();
     if (p && !(drag && drag.moved)) {
+      // hover mode: show the country under the cursor
+      if (!state.pinned && p.dataset.key !== state.sel) show(p.dataset.key);
       tooltip.innerHTML = tipFor(p.dataset.key);
       tooltip.classList.remove('hidden');
       const x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
@@ -218,14 +228,16 @@
   svg.addEventListener('click', (e) => {
     if (wasDrag) { wasDrag = false; return; }
     const p = e.target.closest('path[data-key]');
-    if (p) select(p.dataset.key);
+    if (!p) { unpin(); return; }  // a click on the sea unpins
+    if (p.dataset.key === state.pinned) unpin(); else pin(p.dataset.key);
+    tooltip.innerHTML = tipFor(p.dataset.key);
   });
 
   $('zoom-in').addEventListener('click', () => zoomAt(0.5, 0.5, 1.5));
   $('zoom-out').addEventListener('click', () => zoomAt(0.5, 0.5, 1 / 1.5));
   $('zoom-reset').addEventListener('click', () => setView(0, 0, W));
   window.addEventListener('resize', drawLabels);
-  $('find-country').addEventListener('change', (e) => select(e.target.value));
+  $('find-country').addEventListener('change', (e) => pin(e.target.value));
 
   // ---- Legend and distribution ----
   function drawLegend() {
@@ -350,7 +362,7 @@
       '<div class="field"><span class="field-label">Most conflictual</span>' + partnerRows(worst) + '</div>' +
       '<div class="field"><span class="field-label">Most cooperative</span>' + partnerRows(best) + '</div>';
     $('detail').innerHTML = html;
-    for (const b of $('detail').querySelectorAll('.prow')) b.addEventListener('click', () => select(b.dataset.key));
+    for (const b of $('detail').querySelectorAll('.prow')) b.addEventListener('click', () => pin(b.dataset.key));
   }
 
   function drawBilateralGuide() {
@@ -370,14 +382,17 @@
     for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === state.view));
     const when = state.date ? longDate(state.date) : '';
     const name = names[state.sel] || state.sel;
+    const how = state.pinned
+      ? name + ' is pinned. Click it again, or the sea, to go back to hovering; click another country to pin that one.'
+      : 'Hover over a country to see it; click to pin it.';
     if (state.view === 'international') {
       $('map-title').textContent = 'Country bands' + (when ? ', ' + when : '');
-      $('map-sub').textContent = 'Click a country for its detail.';
+      $('map-sub').textContent = how;
       drawInternationalDetail();
       drawInternationalGuide();
     } else {
       $('map-title').textContent = 'Relations of ' + name + (when ? ', ' + when : '');
-      $('map-sub').textContent = 'Each country coloured by its recent contact with ' + name + '. Click any country to switch point of view.';
+      $('map-sub').textContent = 'Each country coloured by its recent contact with ' + name + '. ' + how;
       drawBilateralDetail();
       drawBilateralGuide();
     }
@@ -386,12 +401,28 @@
     drawLabels();
   }
 
-  function select(key) {
-    for (const p of pathsByKey[state.sel] || []) p.classList.remove('sel');
+  // Show a country (hover or pin), outlined: thick when pinned, thinner on hover
+  function show(key) {
+    for (const p of pathsByKey[state.sel] || []) p.classList.remove('sel', 'pinned');
     state.sel = key;
-    for (const p of pathsByKey[key] || []) { p.classList.add('sel'); group.appendChild(p); }
+    for (const p of pathsByKey[key] || []) {
+      p.classList.add('sel');
+      p.classList.toggle('pinned', state.pinned === key);
+      group.appendChild(p);
+    }
     $('find-country').value = key;
     render();
+  }
+
+  function pin(key) {
+    state.pinned = key;
+    show(key);
+  }
+
+  function unpin() {
+    if (!state.pinned) return;
+    state.pinned = null;
+    show(state.sel);
   }
 
   async function loadDate(day) {
@@ -422,6 +453,47 @@
   }
   $('date-select').addEventListener('change', (e) => loadDate(e.target.value));
 
+  // ---- Date slider: oldest date on the left, Live on the right ----
+  let dates = [];      // oldest first
+  let playing = null;  // the timer while playing
+
+  function syncSlider() {
+    const i = dates.indexOf(state.date);
+    $('date-slider').value = String(Math.max(i, 0));
+    $('date-slider-label').textContent = state.date
+      ? (i === dates.length - 1 ? 'Live: ' : 'Replay: ') + longDate(state.date) : '';
+    $('date-select').value = state.date || '';
+  }
+
+  async function goTo(i) {
+    await loadDate(dates[i]);
+    syncSlider();
+  }
+
+  function stop() {
+    clearInterval(playing);
+    playing = null;
+    $('play').textContent = 'Play';
+    $('play').setAttribute('aria-pressed', 'false');
+  }
+
+  $('date-slider').addEventListener('input', (e) => { stop(); goTo(Number(e.target.value)); });
+  $('date-select').addEventListener('change', () => { stop(); syncSlider(); });
+  $('play').addEventListener('click', () => {
+    if (playing) { stop(); return; }
+    let i = dates.indexOf(state.date);
+    if (i >= dates.length - 1) i = -1;  // at the end: start again from the oldest
+    $('play').textContent = 'Pause';
+    $('play').setAttribute('aria-pressed', 'true');
+    const step = async () => {
+      i += 1;
+      if (i >= dates.length) { stop(); return; }
+      await goTo(i);
+    };
+    step();
+    playing = setInterval(step, 900);
+  });
+
   async function start() {
     buildMap(await getJSON('world.json'));
     applyView();
@@ -431,16 +503,20 @@
     } catch (error) {
       showError('No exported data found.');
     }
-    const dates = index ? index.dates.slice().reverse() : [];
-    $('date-select').innerHTML = dates.map((d, i) =>
+    dates = index ? index.dates.slice() : [];
+    const newest = dates.slice().reverse();
+    $('date-select').innerHTML = newest.map((d, i) =>
       '<option value="' + d + '">' + (i === 0 ? 'Live: ' : 'Replay: ') + longDate(d) + '</option>').join('');
+    $('date-slider').max = String(Math.max(dates.length - 1, 0));
+    $('timeline').classList.toggle('hidden', dates.length < 2);
     if (dates.length) {
-      await loadDate(dates[0]);
+      await loadDate(newest[0]);
+      syncSlider();
     } else {
       if (index) showError('No dates exported yet.');
       render();
     }
-    select(state.sel);
+    show(state.sel);
   }
 
   start();

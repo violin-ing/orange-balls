@@ -71,7 +71,7 @@ def test_tables_are_created() -> None:
     assert names == {
         "country_day", "event_code_day", "pull_log",
         "reference", "reference_file", "norm_bounds", "band_cuts",
-        "gdelt_file", "pair_day",
+        "gdelt_file", "pair_day", "run_log",
     }, names
 
     connection.close()

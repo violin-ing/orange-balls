@@ -65,6 +65,7 @@ from src.store.database import (
     load_pull_log,
     load_reference,
 )
+from src.store.runs import finish_run, start_run
 
 OUTPUT_DIR = Path("data/processed")
 SHOW = 5
@@ -108,6 +109,7 @@ def main() -> None:
     )
     parser.add_argument("--date", type=date.fromisoformat)
     args = parser.parse_args()
+    run = start_run("run_evaluation")
 
     settings = Settings().validate()
     connection = connect(DB_PATH)
@@ -254,6 +256,7 @@ def main() -> None:
         reasons = ", ".join(name(c) for c in named.get(iso, [])) or "none"
         print(f"   {iso}  {r['score']:.3f}  main reasons: {reasons}")
 
+    finish_run(run, settings, day, str(out))
     print(f"\nDone: results saved in {out}/")
 
 

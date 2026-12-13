@@ -10,8 +10,12 @@ Run from the project root:
     python3 -m src.pull_day --from 2026-10-01 --to 2026-10-09
     python3 -m src.pull_day --days 90
     python3 -m src.pull_day --from 2026-05-14 --to 2026-11-10 --manifest-only
+    python3 -m src.pull_day --catch-up
 
 Options:
+    --catch-up       pull every day missing since the last complete stored
+                     day, up to yesterday, plus any stored day that is
+                     incomplete; for a daily schedule (see below)
     --force          pull days again even if already stored
     --no-save        print summaries without saving to the database
     --manifest-only  record the file manifest of days already pulled, from
@@ -30,6 +34,11 @@ For each day, the script:
        its size and whether it was read (the gdelt_file table)
 
 Days already stored as complete are skipped unless --force is used
+
+Daily schedule: run "python -m src.pull_day --catch-up" once a day (e.g. with
+Windows Task Scheduler, or cron on a Mac), then "python -m src.export_web" to
+update the front end. If the computer was off for a few days, the next run
+fills the gap, because it pulls every missing day, not just yesterday.
 
 The manifest is what allows the download cache to be deleted at the end of
 the project (decision log 18.1): every file can be fetched again from GDELT
@@ -475,6 +484,30 @@ def pull_one_day(
 
 # === 6. Determine which dates to pull ===
 
+def catch_up_days(log: pd.DataFrame, yesterday: date) -> list[date]:
+    """
+    The days a catch-up pull needs: every day after the last complete
+    stored day up to yesterday, and any stored day that is incomplete.
+    """
+    complete = sorted(
+        pd.to_datetime(log.loc[log["complete"] == 1, "date"]).dt.date
+    )
+    if not complete:
+        raise SystemExit(
+            "--catch-up needs at least one complete stored day; pull a "
+            "first range with --from and --to"
+        )
+
+    incomplete = set(
+        pd.to_datetime(log.loc[log["complete"] != 1, "date"]).dt.date
+    )
+    after = {
+        complete[-1] + timedelta(days=i)
+        for i in range(1, (yesterday - complete[-1]).days + 1)
+    }
+    return sorted(after | {d for d in incomplete if d <= yesterday})
+
+
 def days_to_pull(args: argparse.Namespace) -> list[date]:
     """
     Return the dates requested by the command-line arguments
@@ -575,6 +608,13 @@ def main() -> None:
     )
 
     parser.add_argument(
+        "--catch-up",
+        action="store_true",
+        help="pull every day missing since the last complete stored day, "
+             "up to yesterday (for a daily schedule)",
+    )
+
+    parser.add_argument(
         "--manifest-only",
         action="store_true",
         help="record the file manifest of days already pulled, without "
@@ -590,11 +630,18 @@ def main() -> None:
         args.date is not None,
         args.start is not None or args.end is not None,
         args.days is not None,
+        args.catch_up,
     ]
 
     # Only one date-selection method can be used at a time
     if sum(chosen) > 1:
-        raise SystemExit("use only one of --date, --from/--to, --days")
+        raise SystemExit(
+            "use only one of --date, --from/--to, --days, --catch-up"
+        )
+
+    if args.catch_up and (args.no_save or args.manifest_only):
+        raise SystemExit("--catch-up cannot be used with --no-save or "
+                         "--manifest-only")
 
     if args.manifest_only and (args.no_save or args.force):
         raise SystemExit("--manifest-only cannot be used with --no-save "
@@ -604,14 +651,23 @@ def main() -> None:
         level=logging.WARNING, format="%(levelname)s %(message)s"
     )
 
-    days = days_to_pull(args)
+    connection = None if args.no_save else connect(DB_PATH)
+
+    if args.catch_up:
+        yesterday = datetime.now(UTC).date() - timedelta(days=1)
+        days = catch_up_days(load_pull_log(connection), yesterday)
+        if not days:
+            print(f"up to date: every day to {yesterday} is stored")
+            connection.close()
+            return
+        print(f"catching up {len(days)} day(s): {days[0]} to {days[-1]}")
+    else:
+        days = days_to_pull(args)
 
     # Use detailed diagnostic output when processing only one day
     verbose = len(days) == 1
 
-    # === 7.3 Connect to the database and identify dates to process ===
-
-    connection = None if args.no_save else connect(DB_PATH)
+    # === 7.3 Identify dates to process ===
 
     try:
         if args.manifest_only:

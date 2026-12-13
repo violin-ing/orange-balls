@@ -29,6 +29,13 @@ select { height: 40px; padding: 0 10px; border: 1px solid var(--line2); border-r
 .note code { background: #e3e6ea; padding: 1px 4px; border-radius: 3px; }
 .hidden { display: none !important; }
 
+/* Date slider */
+.timeline { display: flex; align-items: center; gap: 12px; }
+.timeline button { min-height: 36px; min-width: 70px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 6px; background: #fff; color: var(--ink); font-weight: 600; cursor: pointer; }
+.timeline button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.timeline input[type=range] { flex: 1; accent-color: var(--ink); }
+.timeline span { font-size: 13px; color: var(--ink2); min-width: 150px; text-align: right; font-variant-numeric: tabular-nums; }
+
 /* Map */
 .map-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; }
 .map-head .sub { font-size: 13px; color: var(--muted); }
@@ -36,7 +43,8 @@ select { height: 40px; padding: 0 10px; border: 1px solid var(--line2); border-r
 .map svg.world { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
 .map svg.world.dragging { cursor: grabbing; }
 #countries path { stroke: #fff; stroke-width: 0.6; vector-effect: non-scaling-stroke; cursor: pointer; }
-#countries path.sel { stroke: var(--ink); stroke-width: 2.5; }
+#countries path.sel { stroke: var(--ink); stroke-width: 1.5; }
+#countries path.sel.pinned { stroke-width: 3; }
 .labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .labels span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; color: var(--ink); font-size: 11px; font-weight: 600;
   text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff; }

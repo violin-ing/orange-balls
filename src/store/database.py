@@ -5,7 +5,7 @@ SQLite database.
 SQLite stores the database in a single file and is included with Python, so no
 separate database software is needed.
 
-The database contains nine tables:
+The database contains ten tables:
     
     1. country_day: daily totals and measurements for each country
     
@@ -37,6 +37,11 @@ The database contains nine tables:
         and ordered pair (actor 1 acting on actor 2): all, cooperative,
         conflictual and material-conflict events. Feeds the Bilateral View
         (src/score/pairs.py). Country totals only, like every other table.
+
+    10. run_log: one row per run of a command that produces results
+        (compute_bounds, run_sensitivity, run_evaluation, export_web): when,
+        which code version, settings, variant codes, GDELT days and reference
+        file checksums, and where the results went (src/store/runs.py).
 
 Important details:
     - Saving a day replaces any existing data for that day, rather than
@@ -130,6 +135,13 @@ BAND_CUT_COLUMNS: list[str] = [
 # One row per GDELT file: the file list and checksums behind each day
 MANIFEST_COLUMNS: list[str] = [
     "date", "url", "md5", "size_bytes", "read_ok",
+]
+
+# One row per run of a command that produces results (src/store/runs.py)
+RUN_COLUMNS: list[str] = [
+    "run_id", "started_at", "command", "assessment_date", "code_version",
+    "score_variant", "fast_variant", "pair_variant", "gdelt_days",
+    "reference_files", "settings", "outputs",
 ]
 
 
@@ -268,6 +280,24 @@ def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
         )
     """)
 
+    # Create run_log (run provenance)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS run_log (
+            run_id TEXT PRIMARY KEY,
+            started_at TEXT NOT NULL,
+            command TEXT NOT NULL,
+            assessment_date TEXT,
+            code_version TEXT NOT NULL,
+            score_variant TEXT,
+            fast_variant TEXT,
+            pair_variant TEXT,
+            gdelt_days TEXT,
+            reference_files TEXT,
+            settings TEXT NOT NULL,
+            outputs TEXT
+        )
+    """)
+
     # Create gdelt_file (the file manifest)
     connection.execute("""
         CREATE TABLE IF NOT EXISTS gdelt_file (
@@ -292,6 +322,7 @@ def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
         "band_cuts": BAND_CUT_COLUMNS,
         "gdelt_file": MANIFEST_COLUMNS,
         "pair_day": PAIR_COLUMNS,
+        "run_log": RUN_COLUMNS,
     }
     for table_name, columns in expected.items():
         found = [
@@ -638,6 +669,37 @@ def load_pair_day(
     table["date"] = pd.to_datetime(table["date"], format="%Y-%m-%d")
 
     return table
+
+
+def save_run(connection: sqlite3.Connection, row: dict) -> None:
+    """
+    Store one run record (RUN_COLUMNS). Refuses a record with missing or
+    unknown fields.
+    """
+    if set(row) != set(RUN_COLUMNS):
+        raise ValueError(
+            f"A run record needs exactly {RUN_COLUMNS}; missing "
+            f"{sorted(set(RUN_COLUMNS) - set(row))}, unknown "
+            f"{sorted(set(row) - set(RUN_COLUMNS))}"
+        )
+
+    with connection:
+        connection.execute(
+            f"INSERT INTO run_log ({', '.join(RUN_COLUMNS)}) "
+            f"VALUES ({', '.join('?' for _ in RUN_COLUMNS)})",
+            tuple(row[c] for c in RUN_COLUMNS),
+        )
+
+
+def load_runs(connection: sqlite3.Connection) -> pd.DataFrame:
+    """
+    Every run record, oldest first.
+    """
+    query = (
+        f"SELECT {', '.join(RUN_COLUMNS)} FROM run_log "
+        "ORDER BY started_at, run_id"
+    )
+    return pd.read_sql_query(query, connection)
 
 
 def load_pull_log(connection: sqlite3.Connection) -> pd.DataFrame:

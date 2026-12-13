@@ -68,6 +68,7 @@ from src.store.database import (
     load_pair_day,
     load_pull_log,
 )
+from src.store.runs import finish_run, start_run
 
 WEB_DIR = Path("data/web")
 
@@ -235,6 +236,7 @@ def main() -> None:
     parser.add_argument("--from", dest="start", type=date.fromisoformat)
     parser.add_argument("--to", dest="end", type=date.fromisoformat)
     args = parser.parse_args()
+    run = start_run("export_web")
 
     settings = Settings().validate()
     connection = connect(DB_PATH)
@@ -255,6 +257,9 @@ def main() -> None:
         else:
             days = [complete[-1]]
 
+        if not days:
+            raise SystemExit("no complete GDELT days in that range")
+
         pair_cuts = stored_pair_cuts(load_band_cuts(connection), settings)
         if pair_cuts is None:
             print("note: no relation band cut points stored, so pairs get "
@@ -273,6 +278,7 @@ def main() -> None:
 
             folder = WEB_DIR / day.isoformat()
             international = international_json(day, result, settings)
+            international["run_id"] = run["run_id"]
             _write(folder / "international.json", international)
 
             window_start = day - timedelta(days=settings.baseline_days)
@@ -298,10 +304,13 @@ def main() -> None:
                   f"scored, {pairs_note}")
 
         dates = update_index(WEB_DIR)
+        exported = days
 
     finally:
         connection.close()
 
+    finish_run(run, settings, exported[0] if len(exported) == 1 else None,
+               f"{WEB_DIR} ({exported[0]} to {exported[-1]})")
     print(f"\nDone: {len(dates)} date(s) in {WEB_DIR}/index.json. To view: "
           "python -m http.server 8000, then open "
           "http://localhost:8000/src/web/")

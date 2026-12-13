@@ -58,6 +58,7 @@ from src.score.run import ScoreResult, load_score_inputs, score_countries
 from src.score.sensitivity import weights_monte_carlo
 from src.score.settings import EQUAL_FIFTHS, Settings, geometric_variant
 from src.store.database import DB_PATH, connect
+from src.store.runs import finish_run, start_run
 
 OUTPUT_DIR = Path("data/processed")
 
@@ -169,6 +170,7 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+    run = start_run("run_sensitivity")
 
 
     # === 2. Configure the scoring method ===
@@ -310,6 +312,7 @@ def main() -> None:
     path = OUTPUT_DIR / f"sensitivity_weights_{args.date}{suffix}.csv"
     mc.countries.to_csv(path, index_label="iso3")
 
+    finish_run(run, settings, args.date, str(path))
     print(f"\nDone: full results saved to {path}")
 
 if __name__ == "__main__":
