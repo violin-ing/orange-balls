@@ -166,6 +166,12 @@ def international_json(
     }
 
 
+BILATERAL_FIELDS: list[str] = [
+    "band", "score", "events", "conflict", "material", "out", "in", "trend",
+    "recent", "recent_share", "earlier_share",
+]
+
+
 def bilateral_json(
         day: date,
         pairs: pd.DataFrame,
@@ -174,22 +180,37 @@ def bilateral_json(
     ) -> dict:
     """
     The Bilateral View's data for one date: for every country, each other
-    country it had contact with, as [band, score, events, conflictual
-    events, events it started, events the other started, trend] (trend:
-    1 improving, -1 worsening, 0 no clear change; decision log 31.2).
+    country it had contact with, as a list in the order of FIELDS:
+
+        band, score        relation band (0 = too little contact) and score
+        events, conflict   events between them, and how many were conflictual
+        material           conflictual events that were material (fighting,
+                           coercion) rather than verbal (threats, accusations)
+        out, in            events this country started, and the other started
+        trend              1 improving, -1 worsening, 0 no clear change (31.2)
+        recent             events in the last 30 days
+        recent_share,      cooperative share in the last 30 days, and in the
+        earlier_share      days before (null without events)
+
+    These are what the Bilateral View shows when one country is pinned and
+    another clicked, to say why the pair has its colour.
     """
     labels = load_relation_bands()
     partners: dict[str, dict[str, list]] = {}
 
+    def entry(r, out: int, into: int) -> list:
+        return [
+            int(r.band), _round(r.value), int(r.n), int(r.conflict),
+            int(r.material_conflict), out, into, int(r.trend),
+            int(r.recent_n), _round(r.recent_share),
+            _round(r.earlier_share),
+        ]
+
     for r in pairs.itertuples():
-        partners.setdefault(r.a, {})[r.b] = [
-            int(r.band), _round(r.value), int(r.n), int(r.conflict),
-            int(r.a_to_b), int(r.b_to_a), int(r.trend),
-        ]
-        partners.setdefault(r.b, {})[r.a] = [
-            int(r.band), _round(r.value), int(r.n), int(r.conflict),
-            int(r.b_to_a), int(r.a_to_b), int(r.trend),
-        ]
+        partners.setdefault(r.a, {})[r.b] = entry(r, int(r.a_to_b),
+                                                   int(r.b_to_a))
+        partners.setdefault(r.b, {})[r.a] = entry(r, int(r.b_to_a),
+                                                   int(r.a_to_b))
 
     return {
         "view": "bilateral",
@@ -198,8 +219,7 @@ def bilateral_json(
         "window_days": settings.baseline_days,
         "min_events": settings.prior_strength,
         "cuts": None if cuts is None else [_round(c, 4) for c in cuts],
-        "fields": ["band", "score", "events", "conflict", "out", "in",
-                   "trend"],
+        "fields": BILATERAL_FIELDS,
         "trend_recent_days": TREND_RECENT_DAYS,
         "bands": [
             {"band": int(r.band), "label": r.label,

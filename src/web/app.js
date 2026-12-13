@@ -15,12 +15,20 @@
   it). Colours always come with words: the legend, the tooltip and the panels
   say what each colour means (decision log 21.6).
 
-  Hover and pin: moving the cursor over a country shows that country (its
-  detail, or in the Bilateral View the map from its point of view), so it is
-  obvious that every country can be explored. Clicking a country pins it:
-  the view stays on it while the cursor moves. Clicking the pinned country
-  again, or the sea, unpins it and goes back to hover mode; clicking another
-  country pins that one instead.
+  Hover and pin: no country is chosen at the start. Moving the cursor over a
+  country shows it (in the International View it is outlined and the rest
+  fade; in the Bilateral View the map is redrawn from its point of view), and
+  a card on the map sums it up, so it is obvious that every country can be
+  explored. Clicking a country pins it: the view stays on it while the
+  cursor moves. Clicking it again, or the sea, unpins it (hover mode).
+
+  International View: clicking another country pins that one instead.
+
+  Bilateral View, with a country pinned: clicking another country keeps the
+  point of view and opens that pair below the map, saying why it has its
+  colour (what the events were, who started them, the trend, and where its
+  score sits). Clicking that country again closes the pair; a button there
+  switches the point of view to it.
 */
 (function () {
   const INK = '#1b2230';
@@ -74,14 +82,20 @@
   }
 
   // ---- State ----
-  // sel = the country shown; pinned = the country clicked, or null in hover mode
-  const state = { view: 'international', date: null, sel: 'BRA', pinned: null, intl: null, bil: null };
+  // sel = the country shown (null at the start); pinned = the country
+  // clicked, or null in hover mode; other = in the Bilateral View, the
+  // second country of the pair being explained
+  const state = { view: 'international', date: null, sel: null, pinned: null, other: null, intl: null, bil: null };
   let view = { x: 0, y: 0, w: 960 };
   let drag = null, wasDrag = false;
   let W = 960, H = 470;
   let names = {}, keys = [], biggest = {}, pathsByKey = {};
 
   const mapEl = $('map'), svg = $('world'), group = $('countries'), tooltip = $('tooltip');
+  const mapCard = document.createElement('div');
+  mapCard.className = 'map-card';
+  mapCard.id = 'map-card';
+  mapEl.appendChild(mapCard);
 
   // ---- Map: draw every country once ----
   function buildMap(geo) {
@@ -99,7 +113,7 @@
       (pathsByKey[key] = pathsByKey[key] || []).push(p);
     }
     keys.sort((a, b) => names[a].localeCompare(names[b]));
-    $('find-country').innerHTML = keys.map((k) => '<option value="' + esc(k) + '">' + esc(names[k]) + '</option>').join('');
+    $('find-country').innerHTML = '<option value="">Choose a country</option>' + keys.map((k) => '<option value="' + esc(k) + '">' + esc(names[k]) + '</option>').join('');
   }
 
   // ---- What each country looks like in the current view ----
@@ -107,8 +121,15 @@
     return state.intl && state.intl.countries[key];
   }
 
-  function partners() {
-    return (state.bil && state.bil.partners[state.sel]) || {};
+  function partners(key = state.sel) {
+    return (state.bil && state.bil.partners[key]) || {};
+  }
+
+  // A partner field by name (bilateral.json "fields"), so files exported
+  // with fewer fields still work: a missing field is undefined
+  function fld(p, name) {
+    const i = state.bil ? state.bil.fields.indexOf(name) : -1;
+    return i < 0 ? undefined : p[i];
   }
 
   function relationBand(band) {
@@ -120,6 +141,7 @@
       const c = international(key);
       return c ? BAND_COLOURS[c.band].bg : HATCH;
     }
+    if (!state.sel) return '#d5dbe2';
     if (key === state.sel) return INK;
     const p = partners()[key];
     return p && p[0] > 0 ? RELATION_COLOURS[p[0]].bg : HATCH;
@@ -133,22 +155,26 @@
       const band = state.intl.bands.find((b) => b.band === c.band);
       return name + ': band ' + c.band + ', ' + esc(band.label) + ' (score ' + c.score.toFixed(2) + ')';
     }
-    if (key === state.sel) return name + (state.pinned ? ' (pinned)' : '') + '<br>Click to ' + (state.pinned ? 'unpin' : 'pin');
+    if (!state.sel || key === state.sel) {
+      return name + (state.pinned === key ? ' (pinned)' : '') + '<br>Click to ' + (state.pinned === key ? 'unpin' : 'pin');
+    }
     const p = partners()[key];
     const days = state.bil ? state.bil.window_days : 90;
-    if (!p) return name + ': no recorded contact with ' + esc(names[state.sel]) + ' in ' + days + ' days';
+    const hint = !state.pinned ? '' : '<br><em>' + (key === state.other ? 'Click again to close' : 'Click to see why') + '</em>';
+    if (!p) return name + ': no recorded contact with ' + esc(names[state.sel]) + ' in ' + days + ' days' + hint;
     const label = relationBand(p[0]).label;
     const share = p[2] ? Math.round(100 * p[3] / p[2]) : 0;
     const trend = trendText(p);
     return name + ': ' + esc(label) + (trend ? ', ' + trend : '') + '<br>' + p[2] + ' events in ' + days + ' days, ' +
-      share + '% conflictual';
+      share + '% conflictual' + hint;
   }
 
   // Trend (decision log 31.2): the last 30 days against the 60 before.
-  // Field 6; files exported before it was added have none.
+  // Files exported before it was added have none.
   function trendText(p) {
-    if (p[6] === 1) return '↑ improving';
-    if (p[6] === -1) return '↓ worsening';
+    const t = fld(p, 'trend');
+    if (t === 1) return '↑ improving';
+    if (t === -1) return '↓ worsening';
     return '';
   }
 
@@ -217,7 +243,7 @@
     const r = mapEl.getBoundingClientRect();
     if (p && !(drag && drag.moved)) {
       // hover mode: show the country under the cursor
-      if (!state.pinned && p.dataset.key !== state.sel) show(p.dataset.key);
+      if (!state.pinned && p.dataset.key !== state.sel) show(p.dataset.key);  // hover mode
       tooltip.innerHTML = tipFor(p.dataset.key);
       tooltip.classList.remove('hidden');
       const x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
@@ -239,15 +265,18 @@
     if (wasDrag) { wasDrag = false; return; }
     const p = e.target.closest('path[data-key]');
     if (!p) { unpin(); return; }  // a click on the sea unpins
-    if (p.dataset.key === state.pinned) unpin(); else pin(p.dataset.key);
-    tooltip.innerHTML = tipFor(p.dataset.key);
+    const key = p.dataset.key;
+    if (key === state.pinned) unpin();
+    else if (state.view === 'bilateral' && state.pinned) explain(key === state.other ? null : key);
+    else pin(key);
+    tooltip.innerHTML = tipFor(key);
   });
 
   $('zoom-in').addEventListener('click', () => zoomAt(0.5, 0.5, 1.5));
   $('zoom-out').addEventListener('click', () => zoomAt(0.5, 0.5, 1 / 1.5));
   $('zoom-reset').addEventListener('click', () => setView(0, 0, W));
   window.addEventListener('resize', drawLabels);
-  $('find-country').addEventListener('change', (e) => pin(e.target.value));
+  $('find-country').addEventListener('change', (e) => { if (e.target.value) pin(e.target.value); else unpin(); });
 
   // ---- Legend and distribution ----
   function drawLegend() {
@@ -284,7 +313,12 @@
   }
 
   // ---- International View panels ----
+  function prompt(text) {
+    $('detail').innerHTML = '<p class="note">' + text + '</p>';
+  }
+
   function drawInternationalDetail() {
+    if (!state.sel) return prompt('Hover over a country on the map to see its band and the reasons for it; click to pin it.');
     const key = state.sel, name = names[key] || key;
     const c = international(key);
     let html = '<div class="detail-head"><div><div class="iso">' + esc(key) + '</div><h2>' + esc(name) + '</h2></div>';
@@ -360,6 +394,8 @@
   }
 
   function drawBilateralDetail() {
+    if (!state.sel) return prompt('Hover over a country on the map to see every other country from its point of view; click to pin it.');
+    if (state.other) return drawPairDetail(state.sel, state.other);
     const key = state.sel, name = names[key] || key;
     const all = Object.entries(partners());
     const judged = all.filter(([, p]) => p[0] > 0);
@@ -382,7 +418,7 @@
       .sort((a, b) => count(b[1]) - count(a[1]) || a[1][1] - b[1][1]).slice(0, 8);
 
     html += '<p style="margin:0;color:#3d4654">Contact with ' + all.length + ' countries in the last ' + days +
-      ' days; ' + judged.length + ' with enough contact to judge. Click a country (here or on the map) to see the map from its point of view.</p>' +
+      ' days; ' + judged.length + ' with enough contact to judge. Click a country (here or on the map) to see why it has its colour.</p>' +
       '<div class="field"><span class="field-label">Most conflict with</span>' +
       partnerRows(top(conflict), conflict, sum(conflict), 'its conflict') + '</div>' +
       '<div class="field"><span class="field-label">Most cooperation with</span>' +
@@ -392,16 +428,113 @@
       'both serious and large; high on the list but Mixed or better probably reflects how much the pair is reported, ' +
       'not a bad relationship (the same holds the other way round for cooperation).</p>';
     $('detail').innerHTML = html;
-    for (const b of $('detail').querySelectorAll('.prow')) b.addEventListener('click', () => pin(b.dataset.key));
+    for (const b of $('detail').querySelectorAll('.prow')) {
+      b.addEventListener('click', () => { state.pinned = state.sel; explain(b.dataset.key); });
+    }
+  }
+
+  // ---- One pair: why it has its colour ----
+  function drawPairDetail(a, b) {
+    const A = esc(names[a] || a), B = esc(names[b] || b);
+    const p = partners(a)[b];
+    const days = state.bil ? state.bil.window_days : 90;
+    const need = state.bil ? state.bil.min_events : 20;
+    const recentDays = (state.bil && state.bil.trend_recent_days) || 30;
+    const band = p && p[0] > 0 ? relationBand(p[0]) : relationBand(0);
+    const colour = p && p[0] > 0 ? RELATION_COLOURS[p[0]] : null;
+    const share = (x) => Math.round(100 * x) + '%';
+
+    let html = '<div class="detail-head"><div><div class="iso">' + esc(a) + ' – ' + esc(b) + '</div><h2>' + A + ' and ' + B +
+      '</h2></div><div class="badge" style="' + (colour ? 'background:' + colour.bg + ';color:' + colour.fg
+      : 'background:' + HATCH_CSS + ';color:' + INK) + ';font-size:13px;font-weight:600">' +
+      esc(band ? band.label : 'Too little contact') + '</div></div>';
+
+    if (!p) {
+      html += '<p class="note">No recorded events between ' + A + ' and ' + B + ' in the last ' + days + ' days, so ' + B +
+        ' is hatched. This means the news sources GDELT reads did not report the two together, not that relations are good.</p>';
+    } else {
+      const events = p[2], conflict = p[3], coop = events - conflict;
+      const material = fld(p, 'material');
+      const out = fld(p, 'out') ?? p[4], into = fld(p, 'in') ?? p[5];
+
+      // Why: the band's meaning, and where the score sits among the cuts
+      html += '<div class="field"><span class="field-label">Why this colour</span><p style="margin:0">' +
+        esc(band.description.replace(/[.\s]*$/, '.')) + ' ' + share(conflict / events) + ' of the ' + events + ' events between them in the last ' +
+        days + ' days were conflictual.</p></div>';
+
+      if (p[0] === 0) {
+        html += '<p class="note">That is fewer than the ' + need + ' events a pair needs before it is given a colour, so a few ' +
+          'reports could swing it either way.</p>';
+      } else if (state.bil.cuts) {
+        const edges = [0].concat(state.bil.cuts, [1]);
+        const lo = edges[p[0] - 1], hi = edges[p[0]];
+        const range = p[0] === 1 ? 'below ' + hi.toFixed(2) : p[0] === 5 ? 'above ' + lo.toFixed(2)
+          : 'from ' + lo.toFixed(2) + ' to ' + hi.toFixed(2);
+        html += '<div class="field"><div class="score-row"><span class="field-label">Relation score</span>' +
+          '<span style="font-size:13px"><strong>' + p[1].toFixed(2) + '</strong> <span style="color:#5b6472">' +
+          esc(band.label) + ' covers ' + range + '</span></span></div><div class="track-wrap"><div class="track">' +
+          [1, 2, 3, 4, 5].map((k) => '<div style="background:' + RELATION_COLOURS[k].bg + ';width:' + pct(edges[k] - edges[k - 1]) +
+            '"></div>').join('') + '</div><div class="marker" style="left:' + pct(p[1]) + '"></div></div>' +
+          '<p class="scale-ends"><span>0 = all conflict</span><span>1 = all cooperation</span></p></div>';
+      }
+
+      // What the events were
+      const parts = material === undefined
+        ? [['Cooperative', coop, RELATION_COLOURS[5].bg], ['Conflictual', conflict, RELATION_COLOURS[1].bg]]
+        : [['Cooperative', coop, RELATION_COLOURS[5].bg], ['Verbal conflict', conflict - material, RELATION_COLOURS[2].bg],
+           ['Material conflict', material, RELATION_COLOURS[1].bg]];
+      html += '<div class="field"><span class="field-label">What the events were</span><div class="stack">' +
+        parts.filter(([, n]) => n > 0).map(([label, n, bg]) => '<div title="' + label + ': ' + n + '" style="flex:' + n +
+          ' 1 0;background:' + bg + '"></div>').join('') + '</div><ul class="items">' +
+        parts.map(([label, n]) => '<li><strong>' + label + ':</strong> ' + n + ' (' + share(n / events) + ')</li>').join('') +
+        '</ul>' + (material === undefined ? '' : '<p class="small">Verbal conflict is threats, accusations and demands; ' +
+        'material conflict is force, coercion and sanctions.</p>') + '</div>';
+
+      // Who started them
+      html += '<div class="field"><span class="field-label">Who acted</span><ul class="items"><li>' + A + ' towards ' + B + ': ' +
+        out + ' events (' + share(out / events) + ')</li><li>' + B + ' towards ' + A + ': ' + into + ' events (' +
+        share(into / events) + ')</li></ul></div>';
+
+      // Trend: last 30 days against the days before
+      const recent = fld(p, 'recent'), rs = fld(p, 'recent_share'), es = fld(p, 'earlier_share');
+      if (recent !== undefined) {
+        const trend = trendText(p);
+        const line = (label, n, s) => '<li>' + label + ': ' + (s === null ? 'no events' : share(1 - s) + ' conflictual (' +
+          n + ' events)') + '</li>';
+        html += '<div class="field"><span class="field-label">Recent change</span><ul class="items">' +
+          line('Last ' + recentDays + ' days', recent, rs) + line('The ' + (days - recentDays) + ' days before', events - recent, es) +
+          '</ul><p class="small">' + (trend ? '<strong>' + trend + '</strong>: the change is too large to be chance.'
+          : p[0] === 0 ? 'Too little contact to judge a change.' : 'No clear change: the difference could be chance.') +
+          '</p></div>';
+      }
+
+      // Place in the pinned country's conflict
+      const all = Object.entries(partners(a));
+      const total = all.reduce((t, [, q]) => t + q[3], 0);
+      if (conflict > 0 && total > 0) {
+        const rank = all.filter(([, q]) => q[3] > conflict).length + 1;
+        html += '<p class="small">' + B + ' accounts for ' + share(conflict / total) + ' of ' + A + "'s conflictual events " +
+          'with other countries (number ' + rank + ' of ' + all.length + ').</p>';
+      }
+    }
+
+    html += '<div class="pair-buttons"><button type="button" id="pair-switch">See the map from ' + B + "'s point of view</button>" +
+      '<button type="button" id="pair-back">Back to ' + A + "'s partners</button></div>";
+    $('detail').innerHTML = html;
+    $('pair-switch').addEventListener('click', () => pin(b));
+    $('pair-back').addEventListener('click', () => explain(null));
   }
 
   function drawBilateralGuide() {
     $('guide-title').textContent = 'Relation guide';
     const bands = state.bil ? state.bil.bands : [];
+    const pair = state.other ? partners()[state.other] : null;
+    const here = pair ? pair[0] : null;
     $('guide').innerHTML = bands.map((b) =>
-      '<div class="guide-row"><div class="num" style="background:' + (b.band ? RELATION_COLOURS[b.band].bg : HATCH_CSS) +
-      ';color:' + (b.band ? RELATION_COLOURS[b.band].fg : INK) + '">' + (b.band || '–') + '</div>' +
-      '<div><div class="title"><strong>' + esc(b.label) + '</strong></div><p>' + esc(b.description) + '</p></div></div>').join('') +
+      '<div class="guide-row' + (b.band === here ? ' here' : '') + '"><div class="num" style="background:' +
+      (b.band ? RELATION_COLOURS[b.band].bg : HATCH_CSS) + ';color:' + (b.band ? RELATION_COLOURS[b.band].fg : INK) + '">' +
+      (b.band || '–') + '</div><div><div class="title"><strong>' + esc(b.label) + '</strong>' +
+      (b.band === here ? '<span>← ' + esc(names[state.other]) + '</span>' : '') + '</div><p>' + esc(b.description) + '</p></div></div>').join('') +
       '<p style="margin:8px 0 0;font-size:12px;color:#5b6472">Based on cooperative and conflictual events between the two countries, in either direction, over the last ' +
       (state.bil ? state.bil.window_days : 90) + ' days. A pair needs at least ' + (state.bil ? state.bil.min_events : 20) +
       ' events to be judged. Bands are cut at fixed percentiles of all pairs over the reference period. ' +
@@ -414,20 +547,27 @@
     for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === state.view));
     const when = state.date ? longDate(state.date) : '';
     const name = names[state.sel] || state.sel;
-    const how = state.pinned
-      ? name + ' is pinned. Click it again, or the sea, to go back to hovering; click another country to pin that one.'
-      : 'Hover over a country to see it; click to pin it.';
+    const other = names[state.other] || state.other;
+    const unpinText = 'Click ' + name + ' again, or the sea, to unpin.';
     if (state.view === 'international') {
       $('map-title').textContent = 'Country bands' + (when ? ', ' + when : '');
-      $('map-sub').textContent = how;
+      $('map-sub').textContent = state.pinned
+        ? name + ' is pinned. ' + unpinText + ' Click another country to pin that one.'
+        : 'Hover over a country to see it; click to pin it.';
       drawInternationalDetail();
       drawInternationalGuide();
     } else {
-      $('map-title').textContent = 'Relations of ' + name + (when ? ', ' + when : '');
-      $('map-sub').textContent = 'Each country coloured by its recent contact with ' + name + '. ' + how;
+      $('map-title').textContent = (state.sel ? 'Relations of ' + name : 'Relations between countries') + (when ? ', ' + when : '');
+      $('map-sub').textContent = !state.sel || !state.pinned
+        ? 'Hover over a country to see every other country coloured by its recent contact with it; click to pin it.'
+        : state.other
+          ? name + ' and ' + other + ' are explained below. Click ' + other + ' again to close, another country to compare. ' + unpinText
+          : name + ' is pinned. Click any other country to see why it has its colour. ' + unpinText;
       drawBilateralDetail();
       drawBilateralGuide();
     }
+    group.classList.toggle('spot', state.view === 'international' && !!state.sel);
+    drawCard();
     recolour();
     drawLegend();
     drawLabels();
@@ -435,26 +575,64 @@
 
   // Show a country (hover or pin), outlined: thick when pinned, thinner on hover
   function show(key) {
-    for (const p of pathsByKey[state.sel] || []) p.classList.remove('sel', 'pinned');
+    for (const p of group.querySelectorAll('.sel, .other')) p.classList.remove('sel', 'pinned', 'other');
     state.sel = key;
+    if (state.other) for (const p of pathsByKey[state.other] || []) { p.classList.add('other'); group.appendChild(p); }
     for (const p of pathsByKey[key] || []) {
       p.classList.add('sel');
       p.classList.toggle('pinned', state.pinned === key);
       group.appendChild(p);
     }
-    $('find-country').value = key;
+    $('find-country').value = key || '';
     render();
   }
 
   function pin(key) {
     state.pinned = key;
+    state.other = null;
     show(key);
   }
 
   function unpin() {
-    if (!state.pinned) return;
     state.pinned = null;
+    state.other = null;
     show(state.sel);
+  }
+
+  // Bilateral View: explain the pair (pinned country, key), or close it
+  function explain(key) {
+    state.other = key;
+    show(state.sel);
+  }
+
+  // ---- The card on the map: the current country (or pair) at a glance ----
+  function drawCard() {
+    const card = $('map-card');
+    if (!state.sel) {
+      card.innerHTML = '<span class="muted">Hover over a country</span>';
+      return;
+    }
+    const name = esc(names[state.sel] || state.sel);
+    const more = '<a href="#detail" class="more">Details below ↓</a>';
+    const chip = (colour, text) => '<span class="chip" style="background:' + colour.bg + ';color:' + colour.fg + '">' + esc(text) + '</span>';
+    let html;
+    if (state.view === 'international') {
+      const c = international(state.sel);
+      html = '<strong>' + name + '</strong> ' + (c ? chip(BAND_COLOURS[c.band], 'Band ' + c.band) +
+        '<div>' + esc(state.intl.bands.find((b) => b.band === c.band).label) + '</div>' : '<div class="muted">Not scored on this date</div>');
+    } else if (state.other) {
+      const p = partners()[state.other];
+      const B = esc(names[state.other] || state.other);
+      html = '<strong>' + name + ' – ' + B + '</strong> ' + (p && p[0] > 0 ? chip(RELATION_COLOURS[p[0]], relationBand(p[0]).label) : '') +
+        '<div>' + (p ? p[2] + ' events, ' + Math.round(100 * p[3] / p[2]) + '% conflictual' +
+        (trendText(p) ? ' · ' + trendText(p) : '') : 'No recorded contact') + '</div>';
+    } else {
+      const list = Object.values(partners());
+      html = '<strong>' + name + '</strong> ' + chip({ bg: INK, fg: '#fff' }, 'Point of view') + '<div>' +
+        list.filter((p) => p[0] > 0).length + ' countries with enough contact to judge' +
+        (state.pinned ? '; click one to see why' : '') + '</div>';
+    }
+    card.innerHTML = html + (state.pinned ? more : '');
   }
 
   async function loadDate(day) {
@@ -481,7 +659,11 @@
   }
 
   for (const b of document.querySelectorAll('[data-view]')) {
-    b.addEventListener('click', () => { state.view = b.dataset.view; render(); });
+    b.addEventListener('click', () => {
+      state.view = b.dataset.view;
+      if (state.view === 'international') state.other = null;
+      show(state.sel);
+    });
   }
   $('date-select').addEventListener('change', (e) => loadDate(e.target.value));
 

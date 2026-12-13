@@ -45,6 +45,11 @@ select { height: 40px; padding: 0 10px; border: 1px solid var(--line2); border-r
 #countries path { stroke: #fff; stroke-width: 0.6; vector-effect: non-scaling-stroke; cursor: pointer; }
 #countries path.sel { stroke: var(--ink); stroke-width: 1.5; }
 #countries path.sel.pinned { stroke-width: 3; }
+#countries path { transition: opacity 0.15s; }
+/* International View: the chosen country stands out, the rest fade */
+#countries.spot path:not(.sel) { opacity: 0.45; }
+/* Bilateral View: the second country of the pair being explained */
+#countries path.other { stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 4 3; }
 .labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .labels span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; color: var(--ink); font-size: 11px; font-weight: 600;
   text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff; }
@@ -93,6 +98,21 @@ ul.items { margin: 0; padding-left: 18px; color: var(--ink2); display: flex; fle
 .guide-row .title span { font-size: 12px; font-weight: 600; color: var(--ink2); }
 .guide-row p { margin: 2px 0 0; font-size: 13px; color: var(--ink2); }
 .guide-row ul.items { margin-top: 2px; font-size: 13px; gap: 2px; }
+
+/* The card on the map: the current country (or pair) at a glance */
+.map-card { position: absolute; left: 10px; top: 10px; max-width: min(320px, 60%); padding: 8px 10px; border-radius: 6px; background: rgba(255,255,255,0.95); box-shadow: 0 1px 4px rgba(0,0,0,0.12); font-size: 13px; color: var(--ink2); line-height: 1.4; pointer-events: auto; }
+.map-card strong { color: var(--ink); font-size: 14px; }
+.map-card .muted { color: var(--muted); }
+.map-card .chip { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 4px; font-size: 12px; font-weight: 600; }
+.map-card .more { display: inline-block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--ink); }
+
+/* Bilateral pair explanation */
+.stack { display: flex; height: 14px; border-radius: 4px; overflow: hidden; margin: 4px 0 6px; }
+.small { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.scale-ends { display: flex; justify-content: space-between; margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+.pair-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.pair-buttons button { padding: 6px 10px; border-radius: 6px; border: 1px solid #cfd5dc; background: #fff; font: inherit; font-size: 13px; cursor: pointer; color: var(--ink); }
+.pair-buttons button:hover { background: #f0f2f4; }
 
 /* Bilateral partner lists */
 .partners { display: flex; flex-direction: column; gap: 4px; }

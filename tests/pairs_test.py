@@ -195,12 +195,23 @@ def test_bilateral_json_lists_each_pair_from_both_sides() -> None:
     rus_ukr = data["partners"]["RUS"]["UKR"]
     ukr_rus = data["partners"]["UKR"]["RUS"]
 
-    # band and score agree; "out" and "in" swap sides
-    assert rus_ukr[:4] == ukr_rus[:4]
-    assert (rus_ukr[4], rus_ukr[5]) == (ukr_rus[5], ukr_rus[4])
-    assert data["fields"] == ["band", "score", "events", "conflict", "out",
-                              "in", "trend"]
-    assert rus_ukr[6] == ukr_rus[6]
+    # Everything agrees from both sides except "out" and "in", which swap
+    fields = data["fields"]
+    assert fields == ["band", "score", "events", "conflict", "material",
+                      "out", "in", "trend", "recent", "recent_share",
+                      "earlier_share"]
+    out, into = fields.index("out"), fields.index("in")
+    for i in range(len(fields)):
+        if i not in (out, into):
+            assert rus_ukr[i] == ukr_rus[i]
+    assert (rus_ukr[out], rus_ukr[into]) == (ukr_rus[into], ukr_rus[out])
+
+    # Russia-Ukraine: 6 conflictual a day, 5 of them material; steady
+    pick = dict(zip(fields, rus_ukr, strict=True))
+    assert (pick["events"], pick["conflict"], pick["material"]) == \
+        (90 * 7, 90 * 6, 90 * 5)
+    assert pick["recent"] == 30 * 7
+    assert pick["recent_share"] == pick["earlier_share"] == round(1 / 7, 3)
     assert data["partners"]["FRA"]["DEU"][0] == 0
 
 

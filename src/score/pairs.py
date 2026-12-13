@@ -88,6 +88,7 @@ LABEL_COLUMNS: list[str] = ["band", "label", "description", "status"]
 SCORE_COLUMNS: list[str] = [
     "a", "b", "n", "coop", "conflict", "material_conflict",
     "a_to_b", "b_to_a", "value", "se", "enough", "band", "trend",
+    "recent_n", "recent_share", "earlier_share",
 ]
 
 # Trend: the last 30 days of the window against the days before (31.2).
@@ -216,8 +217,8 @@ def pair_scores(
     days = _window(complete_days, assessment_date, settings)
     counts = pair_window_counts(pair_day, days)
     scored = _score(counts, settings)
-    scored["trend"] = pair_trend(pair_day, days, assessment_date, scored,
-                                 settings)
+    trend = pair_trend(pair_day, days, assessment_date, scored, settings)
+    scored = pd.concat([scored, trend], axis=1)
 
     band = np.zeros(len(scored), dtype=int)
     if cuts is not None:
@@ -237,11 +238,14 @@ def pair_trend(
         assessment_date: date,
         scored: pd.DataFrame,
         settings: Settings,
-    ) -> pd.Series:
+    ) -> pd.DataFrame:
     """
-    +1, 0 or -1 for each row of scored (see "Trend" above). 0 for pairs
-    without enough data over the whole window, or without events in one of
-    the two parts.
+    For each row of scored (see "Trend" above):
+        trend          +1, 0 or -1. 0 for pairs without enough data over the
+                       whole window, or without events in one of the parts
+        recent_n       events in the last TREND_RECENT_DAYS days
+        recent_share   cooperative share of those (NaN without events)
+        earlier_share  cooperative share of the days before (NaN without)
     """
     split = assessment_date - timedelta(days=TREND_RECENT_DAYS - 1)
 
@@ -263,7 +267,15 @@ def pair_trend(
     trend = np.where(change > noise, 1, np.where(change < -noise, -1, 0))
     trend = np.where(usable, trend, 0)
 
-    return pd.Series(trend, index=scored.index, dtype="int64")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        recent_share, earlier_share = c1 / n1, c2 / n2
+
+    return pd.DataFrame({
+        "trend": trend.astype("int64"),
+        "recent_n": n1.astype("int64"),
+        "recent_share": recent_share,
+        "earlier_share": earlier_share,
+    }, index=scored.index)
 
 
 def pair_reference_values(
