@@ -199,8 +199,63 @@ def test_bilateral_json_lists_each_pair_from_both_sides() -> None:
     assert rus_ukr[:4] == ukr_rus[:4]
     assert (rus_ukr[4], rus_ukr[5]) == (ukr_rus[5], ukr_rus[4])
     assert data["fields"] == ["band", "score", "events", "conflict", "out",
-                              "in"]
+                              "in", "trend"]
+    assert rus_ukr[6] == ukr_rus[6]
     assert data["partners"]["FRA"]["DEU"][0] == 0
+
+
+# === TREND (decision log 31.2) ===
+
+def change_last_month(table: pd.DataFrame, pair: tuple[str, str],
+                      coop: int, conflict: int) -> pd.DataFrame:
+    """
+    The same table, with one direction of a pair changed on the last 30
+    days.
+    """
+    recent = table["date"] > pd.Timestamp(DAY - timedelta(days=30))
+    mask = (recent & (table["actor1"] == pair[0])
+            & (table["actor2"] == pair[1]))
+    table = table.copy()
+    table.loc[mask, ["n_events", "n_coop", "n_conflict"]] = \
+        [coop + conflict, coop, conflict]
+    return table
+
+
+def test_steady_pairs_have_no_trend() -> None:
+    table, days = make_pair_day()
+    scores = pair_scores(table, DAY, Settings(), days, None)
+    assert (scores["trend"] == 0).all()
+
+
+def test_a_clear_change_shows_a_trend() -> None:
+    table, days = make_pair_day()
+
+    # Russia-Ukraine turns cooperative in the last month: improving
+    better = change_last_month(table, ("RUS", "UKR"), 4, 0)
+    scores = pair_scores(better, DAY, Settings(), days, None)
+    assert row(scores, "RUS", "UKR")["trend"] == 1
+    assert row(scores, "GBR", "USA")["trend"] == 0
+
+    # US-UK turns conflictual in the last month: worsening
+    worse = change_last_month(table, ("USA", "GBR"), 0, 3)
+    scores = pair_scores(worse, DAY, Settings(), days, None)
+    assert row(scores, "GBR", "USA")["trend"] == -1
+
+
+def test_a_small_change_shows_no_trend() -> None:
+    table, days = make_pair_day()
+    # One extra conflictual event in the whole last month
+    last = (table["date"] == pd.Timestamp(DAY)) & (table["actor1"] == "USA")
+    table.loc[last, ["n_events", "n_conflict"]] = [4, 1]
+    table.loc[last, "n_coop"] = 3
+    scores = pair_scores(table, DAY, Settings(), days, None)
+    assert row(scores, "GBR", "USA")["trend"] == 0
+
+
+def test_too_little_contact_has_no_trend() -> None:
+    table, days = make_pair_day()
+    scores = pair_scores(table, DAY, Settings(), days, None)
+    assert row(scores, "DEU", "FRA")["trend"] == 0
 
 
 def test_international_json_holds_every_scored_country() -> None:
@@ -233,6 +288,10 @@ def main() -> None:
         test_days_without_history_are_skipped,
         test_cut_rows_are_stored_under_their_own_variant,
         test_the_relation_band_labels_are_valid,
+        test_steady_pairs_have_no_trend,
+        test_a_clear_change_shows_a_trend,
+        test_a_small_change_shows_no_trend,
+        test_too_little_contact_has_no_trend,
         test_bilateral_json_lists_each_pair_from_both_sides,
         test_international_json_holds_every_scored_country,
     ]

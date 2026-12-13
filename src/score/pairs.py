@@ -37,9 +37,30 @@ View (decision log 25 and 28).
     (decision log 14.1). Band 1 = the most conflictual. Labels and
     descriptions are in relation_bands.csv (draft wording).
 
+=== Trend (decision log 31.2) ===
+    Whether a relationship is getting better or worse, kept apart from the
+    score itself (the score stays a flat 90-day window). The window is split
+    into its last TREND_RECENT_DAYS days (30) and the days before (60), and
+    the cooperative shares of the two parts are compared:
+
+        change    = coop1 / n1 - coop2 / n2
+        p         = (coop1 + coop2) / (n1 + n2)     the whole-window share
+        noise     = sqrt(p * (1 - p) * (1 / n1 + 1 / n2))
+        trend     = +1 (improving, more cooperative) if change > 2 * noise
+                    -1 (worsening, more conflictual) if change < -2 * noise
+                     0 (no clear change) otherwise, or without enough data
+
+    noise is the standard error of the difference between two shares. An
+    arrow only shows when the change is more than TREND_SE_MULTIPLE (2) of
+    them, so it cannot flip on a few events.
+
+    The shares are not smoothed here. The smoothing pulls a 30-day share
+    towards the all-pair average twice as hard as a 60-day one, so a pair
+    whose behaviour never changed would still show an arrow.
+
 Main functions:
     pair_window_counts()  symmetric counts per pair over one window
-    pair_scores()         value, se, enough data, band, for one date
+    pair_scores()         value, se, enough data, band, trend, for one date
     pair_reference_values()  every pair score on every reference day, for
                              the cut points
     pair_cut_rows()       the cut points as band_cuts rows
@@ -66,8 +87,15 @@ LABEL_COLUMNS: list[str] = ["band", "label", "description", "status"]
 
 SCORE_COLUMNS: list[str] = [
     "a", "b", "n", "coop", "conflict", "material_conflict",
-    "a_to_b", "b_to_a", "value", "se", "enough", "band",
+    "a_to_b", "b_to_a", "value", "se", "enough", "band", "trend",
 ]
+
+# Trend: the last 30 days of the window against the days before (31.2).
+# 2 standard errors (about 95%), not 1: at 1, a single conflictual event in
+# a month of otherwise cooperative contact is enough to show "worsening"
+# (tests/pairs_test.py, test_a_small_change_shows_no_trend). For review.
+TREND_RECENT_DAYS = 30
+TREND_SE_MULTIPLE = 2.0
 
 # Settings that change a pair score
 PAIR_SETTINGS: tuple[str, ...] = (
@@ -146,16 +174,22 @@ def pair_window_counts(
     return frame.groupby(["a", "b"])[sums].sum().reset_index()
 
 
-def _score(counts: pd.DataFrame, settings: Settings) -> pd.DataFrame:
+def _score(
+        counts: pd.DataFrame,
+        settings: Settings,
+        prior: float | None = None,
+    ) -> pd.DataFrame:
     """
-    Add value, se and enough to window counts.
+    Add value, se and enough to window counts. prior is p0; if not given it
+    is the cooperative share of these counts.
     """
     a = settings.prior_strength
-    total = counts["n"].sum()
-    if total == 0:
-        raise InsufficientHistory("pairs: no events between countries")
+    if prior is None:
+        total = counts["n"].sum()
+        if total == 0:
+            raise InsufficientHistory("pairs: no events between countries")
+        prior = counts["coop"].sum() / total
 
-    prior = counts["coop"].sum() / total
     value = (counts["coop"] + a * prior) / (counts["n"] + a)
     se = np.sqrt(value * (1 - value) / (counts["n"] + a))
 
@@ -180,7 +214,10 @@ def pair_scores(
         )
 
     days = _window(complete_days, assessment_date, settings)
-    scored = _score(pair_window_counts(pair_day, days), settings)
+    counts = pair_window_counts(pair_day, days)
+    scored = _score(counts, settings)
+    scored["trend"] = pair_trend(pair_day, days, assessment_date, scored,
+                                 settings)
 
     band = np.zeros(len(scored), dtype=int)
     if cuts is not None:
@@ -192,6 +229,41 @@ def pair_scores(
         scored[column] = scored[column].astype("int64")
 
     return scored[SCORE_COLUMNS].sort_values(["a", "b"], ignore_index=True)
+
+
+def pair_trend(
+        pair_day: pd.DataFrame,
+        days: list[date],
+        assessment_date: date,
+        scored: pd.DataFrame,
+        settings: Settings,
+    ) -> pd.Series:
+    """
+    +1, 0 or -1 for each row of scored (see "Trend" above). 0 for pairs
+    without enough data over the whole window, or without events in one of
+    the two parts.
+    """
+    split = assessment_date - timedelta(days=TREND_RECENT_DAYS - 1)
+
+    parts = []
+    for part_days in ([d for d in days if d >= split],
+                      [d for d in days if d < split]):
+        counts = pair_window_counts(pair_day, part_days)
+        part = scored[["a", "b"]].merge(counts, on=["a", "b"], how="left")
+        parts.append(part[["n", "coop"]].fillna(0).to_numpy(dtype=float))
+    (n1, c1), (n2, c2) = parts[0].T, parts[1].T
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        change = c1 / n1 - c2 / n2
+        pooled = (c1 + c2) / (n1 + n2)
+        noise = TREND_SE_MULTIPLE * np.sqrt(
+            pooled * (1 - pooled) * (1 / n1 + 1 / n2))
+
+    usable = scored["enough"].to_numpy() & (n1 > 0) & (n2 > 0)
+    trend = np.where(change > noise, 1, np.where(change < -noise, -1, 0))
+    trend = np.where(usable, trend, 0)
+
+    return pd.Series(trend, index=scored.index, dtype="int64")
 
 
 def pair_reference_values(

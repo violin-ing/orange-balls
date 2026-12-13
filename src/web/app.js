@@ -139,7 +139,17 @@
     if (!p) return name + ': no recorded contact with ' + esc(names[state.sel]) + ' in ' + days + ' days';
     const label = relationBand(p[0]).label;
     const share = p[2] ? Math.round(100 * p[3] / p[2]) : 0;
-    return name + ': ' + esc(label) + '<br>' + p[2] + ' events in ' + days + ' days, ' + share + '% conflictual';
+    const trend = trendText(p);
+    return name + ': ' + esc(label) + (trend ? ', ' + trend : '') + '<br>' + p[2] + ' events in ' + days + ' days, ' +
+      share + '% conflictual';
+  }
+
+  // Trend (decision log 31.2): the last 30 days against the 60 before.
+  // Field 6; files exported before it was added have none.
+  function trendText(p) {
+    if (p[6] === 1) return '↑ improving';
+    if (p[6] === -1) return '↓ worsening';
+    return '';
   }
 
   function recolour() {
@@ -336,11 +346,17 @@
   }
 
   // ---- Bilateral View panels ----
-  function partnerRows(list) {
-    return '<div class="partners">' + list.map(([key, p]) =>
-      '<button type="button" class="prow" data-key="' + esc(key) + '"><span class="dot" style="background:' +
-      RELATION_COLOURS[p[0]].bg + '"></span><span>' + esc(names[key] || key) + ' <span class="n">· ' +
-      esc(relationBand(p[0]).label) + '</span></span><span class="n">' + p[2] + ' events</span></button>').join('') + '</div>';
+  // One row per partner: colour, name, band, trend, and the partner's part
+  // of this country's conflict (or cooperation) as a percentage
+  function partnerRows(list, count, total, what) {
+    return '<div class="partners">' + list.map(([key, p]) => {
+      const trend = trendText(p);
+      const part = total ? Math.round(100 * count(p) / total) : 0;
+      return '<button type="button" class="prow" data-key="' + esc(key) + '"><span class="dot" style="background:' +
+        RELATION_COLOURS[p[0]].bg + '"></span><span>' + esc(names[key] || key) + ' <span class="n">· ' +
+        esc(relationBand(p[0]).label) + (trend ? ' · ' + trend : '') + '</span></span><span class="n" title="' +
+        count(p) + ' events">' + (part < 1 ? '<1' : part) + '% of ' + what + '</span></button>';
+    }).join('') + '</div>';
   }
 
   function drawBilateralDetail() {
@@ -355,12 +371,26 @@
       $('detail').innerHTML = html;
       return;
     }
-    const worst = judged.slice().sort((a, b) => a[1][1] - b[1][1]).slice(0, 8);
-    const best = judged.slice().sort((a, b) => b[1][1] - a[1][1]).slice(0, 8);
+
+    // Ranked by number of events, not by share (decision log 31.1), so a
+    // large, tense relationship comes before a small one. Shown as the
+    // partner's part of all this country's conflict or cooperation.
+    const conflict = (p) => p[3];
+    const coop = (p) => p[2] - p[3];
+    const sum = (count) => all.reduce((t, [, p]) => t + count(p), 0);
+    const top = (count) => judged.filter(([, p]) => count(p) > 0)
+      .sort((a, b) => count(b[1]) - count(a[1]) || a[1][1] - b[1][1]).slice(0, 8);
+
     html += '<p style="margin:0;color:#3d4654">Contact with ' + all.length + ' countries in the last ' + days +
       ' days; ' + judged.length + ' with enough contact to judge. Click a country (here or on the map) to see the map from its point of view.</p>' +
-      '<div class="field"><span class="field-label">Most conflictual</span>' + partnerRows(worst) + '</div>' +
-      '<div class="field"><span class="field-label">Most cooperative</span>' + partnerRows(best) + '</div>';
+      '<div class="field"><span class="field-label">Most conflict with</span>' +
+      partnerRows(top(conflict), conflict, sum(conflict), 'its conflict') + '</div>' +
+      '<div class="field"><span class="field-label">Most cooperation with</span>' +
+      partnerRows(top(coop), coop, sum(coop), 'its cooperation') + '</div>' +
+      '<p class="note">Ranked by number of events, so partners that are much in the news rise to the top. ' +
+      'Read the rank with the colour: high on the conflict list <em>and</em> Conflictual or Tense means the tension is ' +
+      'both serious and large; high on the list but Mixed or better probably reflects how much the pair is reported, ' +
+      'not a bad relationship (the same holds the other way round for cooperation).</p>';
     $('detail').innerHTML = html;
     for (const b of $('detail').querySelectorAll('.prow')) b.addEventListener('click', () => pin(b.dataset.key));
   }
@@ -374,7 +404,9 @@
       '<div><div class="title"><strong>' + esc(b.label) + '</strong></div><p>' + esc(b.description) + '</p></div></div>').join('') +
       '<p style="margin:8px 0 0;font-size:12px;color:#5b6472">Based on cooperative and conflictual events between the two countries, in either direction, over the last ' +
       (state.bil ? state.bil.window_days : 90) + ' days. A pair needs at least ' + (state.bil ? state.bil.min_events : 20) +
-      ' events to be judged. Bands are cut at fixed percentiles of all pairs over the reference period.</p>';
+      ' events to be judged. Bands are cut at fixed percentiles of all pairs over the reference period. ' +
+      '↑ improving or ↓ worsening compares the last ' + ((state.bil && state.bil.trend_recent_days) || 30) +
+      ' days with the days before, and shows only when the change is too large to be chance.</p>';
   }
 
   // ---- Putting it together ----

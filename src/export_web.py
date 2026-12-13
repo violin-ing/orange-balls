@@ -15,7 +15,8 @@ For each date it writes two files to data/web/<date>/:
                          the band and criterion texts
     bilateral.json       the Bilateral View: for every country, each other
                          country it has had contact with in the last 90 days,
-                         with the relation band and score (src/score/pairs.py)
+                         with the relation band, score and trend
+                         (src/score/pairs.py)
 
 and updates data/web/index.json, the list of exported dates, which the front
 end reads to fill its date menu (the latest date is the Live view).
@@ -55,6 +56,7 @@ from src.score.drivers import (
 from src.score.fast import InsufficientHistory
 from src.score.names import CRITERION_GROUPS, GROUPS, name
 from src.score.pairs import (
+    TREND_RECENT_DAYS,
     load_relation_bands,
     pair_scores,
     stored_pair_cuts,
@@ -173,7 +175,8 @@ def bilateral_json(
     """
     The Bilateral View's data for one date: for every country, each other
     country it had contact with, as [band, score, events, conflictual
-    events, events it started, events the other started].
+    events, events it started, events the other started, trend] (trend:
+    1 improving, -1 worsening, 0 no clear change; decision log 31.2).
     """
     labels = load_relation_bands()
     partners: dict[str, dict[str, list]] = {}
@@ -181,11 +184,11 @@ def bilateral_json(
     for r in pairs.itertuples():
         partners.setdefault(r.a, {})[r.b] = [
             int(r.band), _round(r.value), int(r.n), int(r.conflict),
-            int(r.a_to_b), int(r.b_to_a),
+            int(r.a_to_b), int(r.b_to_a), int(r.trend),
         ]
         partners.setdefault(r.b, {})[r.a] = [
             int(r.band), _round(r.value), int(r.n), int(r.conflict),
-            int(r.b_to_a), int(r.a_to_b),
+            int(r.b_to_a), int(r.a_to_b), int(r.trend),
         ]
 
     return {
@@ -195,7 +198,9 @@ def bilateral_json(
         "window_days": settings.baseline_days,
         "min_events": settings.prior_strength,
         "cuts": None if cuts is None else [_round(c, 4) for c in cuts],
-        "fields": ["band", "score", "events", "conflict", "out", "in"],
+        "fields": ["band", "score", "events", "conflict", "out", "in",
+                   "trend"],
+        "trend_recent_days": TREND_RECENT_DAYS,
         "bands": [
             {"band": int(r.band), "label": r.label,
              "description": r.description, "status": r.status}
