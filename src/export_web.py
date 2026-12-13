@@ -24,10 +24,13 @@ end reads to fill its date menu (the latest date is the Live view).
 Only country-level totals are written, never articles (decision log 1.7).
 data/ is not committed to git.
 
-To look at the result, serve the repository root and open the front end:
+To look at the result, serve the front end and open it in a browser:
 
-    python -m http.server 8000
-    then open http://localhost:8000/src/web/ in a browser
+    python -m src.serve_web
+    then open http://localhost:8000/src/web/
+
+(src/serve_web.py, not plain http.server, so the browser never keeps an
+old copy of the page's code.)
 
 Needs the bounds and band cut points first (python -m src.compute_bounds).
 """
@@ -337,7 +340,7 @@ def main() -> None:
     finish_run(run, settings, exported[0] if len(exported) == 1 else None,
                f"{WEB_DIR} ({exported[0]} to {exported[-1]})")
     print(f"\nDone: {len(dates)} date(s) in {WEB_DIR}/index.json. To view: "
-          "python -m http.server 8000, then open "
+          "python -m src.serve_web, then open "
           "http://localhost:8000/src/web/")
 
 

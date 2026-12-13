@@ -653,8 +653,8 @@
   }
 
   function showError(text) {
-    $('load-error').innerHTML = text + ' Export it with <code>python -m src.export_web</code>, serve the repository root with ' +
-      '<code>python -m http.server 8000</code> and open <code>http://localhost:8000/src/web/</code>.';
+    $('load-error').innerHTML = text + ' Export it with <code>python -m src.export_web</code>, serve the page with ' +
+      '<code>python -m src.serve_web</code> and open <code>http://localhost:8000/src/web/</code>.';
     $('load-error').classList.remove('hidden');
   }
 
