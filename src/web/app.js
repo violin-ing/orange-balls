@@ -27,8 +27,8 @@
   Bilateral View, with a country pinned: clicking another country keeps the
   point of view and opens that pair below the map, saying why it has its
   colour (what the events were, who started them, the trend, and where its
-  score sits). Clicking that country again closes the pair; a button there
-  switches the point of view to it.
+  score sits). Clicking that country again makes it the point of view (the
+  map is redrawn from its side); a button below closes the pair.
 */
 (function () {
   const INK = '#1b2230';
@@ -160,7 +160,7 @@
     }
     const p = partners()[key];
     const days = state.bil ? state.bil.window_days : 90;
-    const hint = !state.pinned ? '' : '<br><em>' + (key === state.other ? 'Click again to close' : 'Click to see why') + '</em>';
+    const hint = !state.pinned ? '' : '<br><em>' + (key === state.other ? 'Click again to see the map from its side' : 'Click to see why') + '</em>';
     if (!p) return name + ': no recorded contact with ' + esc(names[state.sel]) + ' in ' + days + ' days' + hint;
     const label = relationBand(p[0]).label;
     const share = p[2] ? Math.round(100 * p[3] / p[2]) : 0;
@@ -267,7 +267,8 @@
     if (!p) { unpin(); return; }  // a click on the sea unpins
     const key = p.dataset.key;
     if (key === state.pinned) unpin();
-    else if (state.view === 'bilateral' && state.pinned) explain(key === state.other ? null : key);
+    else if (state.view === 'bilateral' && state.pinned && key === state.other) pin(key);  // its point of view
+    else if (state.view === 'bilateral' && state.pinned) explain(key);
     else pin(key);
     tooltip.innerHTML = tipFor(key);
   });
@@ -561,7 +562,7 @@
       $('map-sub').textContent = !state.sel || !state.pinned
         ? 'Hover over a country to see every other country coloured by its recent contact with it; click to pin it.'
         : state.other
-          ? name + ' and ' + other + ' are explained below. Click ' + other + ' again to close, another country to compare. ' + unpinText
+          ? name + ' and ' + other + ' are explained below. Click ' + other + ' again to see the map from its side, or another country to compare. ' + unpinText
           : name + ' is pinned. Click any other country to see why it has its colour. ' + unpinText;
       drawBilateralDetail();
       drawBilateralGuide();
